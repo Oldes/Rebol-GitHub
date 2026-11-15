@@ -1,0 +1,104 @@
+Rebol [
+	title:   "Download open GitHub issues with all comments"
+	purpose: "Saves each open issue (description + all comments) as a Markdown file"
+	usage:   {rebol3 download-issues.r3 <owner/repo> [target-dir]}
+]
+
+import 'github
+
+args: any [system/options/args []]
+if empty? args [
+	print system/script/header/usage
+	quit/return 1
+]
+repo: split args/1 #"/"
+dir:  dirize to file! any [pick args 2  ajoin ["issues-" repo/2]]
+make-dir/deep dir
+
+issues-query: {
+  query($owner:String!,$repo:String!,$after:String) {
+    repository(owner:$owner, name:$repo) {
+      issues(first:50, after:$after, states:OPEN, orderBy:{field:CREATED_AT, direction:ASC}) {
+        totalCount
+        pageInfo { endCursor hasNextPage }
+        nodes {
+          number title url body createdAt
+          author { login }
+          labels(first:20) { nodes { name } }
+          comments(first:100) {
+            pageInfo { endCursor hasNextPage }
+            nodes { author { login } createdAt body }
+} } } } }}
+
+comments-query: {
+  query($owner:String!,$repo:String!,$number:Int!,$after:String) {
+    repository(owner:$owner, name:$repo) {
+      issue(number:$number) {
+        comments(first:100, after:$after) {
+          pageInfo { endCursor hasNextPage }
+          nodes { author { login } createdAt body }
+} } } }}
+
+login-of: func[
+	"Returns the author's login (deleted users are shown as ghost)"
+	node [map!]
+][
+	any [all [map? node/author  node/author/login] "ghost"]
+]
+
+to-markdown: func[
+	"Formats an issue with all its comments as Markdown"
+	issue    [map!]
+	comments [block!]
+	/local out labels
+][
+	labels: copy ""
+	foreach l issue/labels/nodes [append labels ajoin [if not empty? labels ", " l/name]]
+	out: make string! 4000
+	append out ajoin [
+		"# #" issue/number " " issue/title LF LF
+		"- URL: " issue/url LF
+		"- Author: " login-of issue LF
+		"- Created: " issue/createdAt LF
+		if not empty? labels [ajoin ["- Labels: " labels LF]]
+		LF any [issue/body ""] LF
+	]
+	foreach c comments [
+		append out ajoin [
+			LF "---" LF LF
+			"**" login-of c "** commented on " c/createdAt ":" LF LF
+			any [c/body ""] LF
+		]
+	]
+	out
+]
+
+vars: compose #[owner: (repo/1) repo: (repo/2)]
+n: 0
+prin "^/Downloading issues: 0"
+forever [
+	res: github-query issues-query vars
+	unless page: attempt [res/data/repository/issues][
+		print [LF as-red "Repository not found:" args/1]
+		quit/return 1
+	]
+	foreach issue page/nodes [
+		comments: copy issue/comments/nodes
+		cpage: issue/comments/pageInfo
+		while [cpage/hasNextPage][
+			prin ajoin ["^MDownloading issues: " as-yellow n "/" page/totalCount
+				" (more comments of #" issue/number ")"]
+			res: github-query comments-query compose #[
+				owner: (repo/1) repo: (repo/2) number: (issue/number) after: (cpage/endCursor)
+			]
+			cpage: res/data/repository/issue/comments
+			append comments cpage/nodes
+			cpage: cpage/pageInfo
+		]
+		write join dir ajoin [issue/number %.md] to-markdown issue comments
+		prin ajoin ["^M^[[KDownloading issues: " as-yellow n: n + 1 "/" page/totalCount]
+	]
+	unless page/pageInfo/hasNextPage [break]
+	vars/after: page/pageInfo/endCursor
+]
+print ["^/Saved" n "issues to:" to-local-file clean-path dir]
