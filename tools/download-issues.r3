@@ -1,7 +1,7 @@
 Rebol [
-	title:   "Download open GitHub issues with all comments"
-	purpose: "Saves each open issue (description + all comments) as a Markdown file"
-	usage:   {rebol3 download-issues.r3 <owner/repo> [target-dir]}
+	title:   "Download GitHub issues with all comments"
+	purpose: "Saves each issue (description + all comments) as a Markdown file"
+	usage:   {rebol3 download-issues.r3 <owner/repo> [target-dir] [--label name]... [--closed | --all]}
 ]
 
 import 'github
@@ -11,18 +11,29 @@ if empty? args [
 	print system/script/header/usage
 	quit/return 1
 ]
-repo: split args/1 #"/"
-dir:  dirize to file! any [pick args 2  ajoin ["issues-" repo/2]]
+repo:   split args/1 #"/"
+labels: none
+dir:    none
+states: ["OPEN"]
+parse next args [any [
+	  "--label" set l string! (append any [labels labels: copy []] l)
+	| "--closed" (states: ["CLOSED"])
+	| "--all"    (states: ["OPEN" "CLOSED"])
+	| set d string! (dir: d)
+]]
+dir: dirize to file! any [dir  ajoin ["issues-" repo/2]]
 make-dir/deep dir
+print ["Issue states:" mold states]
+if labels [print ["Only issues with label(s):" mold labels]]
 
 issues-query: {
-  query($owner:String!,$repo:String!,$after:String) {
+  query($owner:String!,$repo:String!,$after:String,$labels:[String!],$states:[IssueState!]) {
     repository(owner:$owner, name:$repo) {
-      issues(first:50, after:$after, states:OPEN, orderBy:{field:CREATED_AT, direction:ASC}) {
+      issues(first:50, after:$after, states:$states, labels:$labels, orderBy:{field:CREATED_AT, direction:ASC}) {
         totalCount
         pageInfo { endCursor hasNextPage }
         nodes {
-          number title url body createdAt
+          number title url body createdAt state closedAt
           author { login }
           labels(first:20) { nodes { name } }
           comments(first:100) {
@@ -60,6 +71,7 @@ to-markdown: func[
 		"- URL: " issue/url LF
 		"- Author: " login-of issue LF
 		"- Created: " issue/createdAt LF
+		"- State: " issue/state if issue/closedAt [ajoin [" (" issue/closedAt ")"]] LF
 		if not empty? labels [ajoin ["- Labels: " labels LF]]
 		LF any [issue/body ""] LF
 	]
@@ -73,7 +85,7 @@ to-markdown: func[
 	out
 ]
 
-vars: compose #[owner: (repo/1) repo: (repo/2)]
+vars: compose #[owner: (repo/1) repo: (repo/2) labels: (labels) states: (states)]
 n: 0
 prin "^/Downloading issues: 0"
 forever [
