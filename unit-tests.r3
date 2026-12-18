@@ -593,4 +593,31 @@ balanced?: func[s [string!] /local n][
 	]
 ]
 
+
+group "get/last-successful-run"
+
+rest/*do: :real-do
+body: none
+rest/*send: func[url request][
+	append/only requests reduce [url request]
+	reduce [200 #[Content-Type: "application/json"] copy body]
+]
+
+--test-- "returns the newest successful run" [
+	body: {{"total_count":2,"workflow_runs":[{"id":42,"head_sha":"abc"},{"id":41}]}}
+	r: rest/get/last-successful-run "main.yml"
+	is? reduce [r/id r/head_sha] [42 "abc"]
+]
+--test-- "request path with /branch" [
+	clear requests
+	body: {{"total_count":0,"workflow_runs":[]}}
+	rest/get/last-successful-run/branch "main.yml" "main"
+	is? form requests/1/1
+	    "https://api.github.com/repos/Oldes/Rebol3/actions/workflows/main.yml/runs?status=success&per_page=1&branch=main"
+]
+--test-- "no successful run returns none" [
+	body: {{"total_count":0,"workflow_runs":[]}}
+	is? rest/get/last-successful-run "main.yml" none
+]
+
 summary

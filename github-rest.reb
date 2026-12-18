@@ -100,6 +100,19 @@ rest: context [
 		][
 			*do 'GET [%repos/ owner %/ repository %/pages] none
 		]
+		last-successful-run: func[
+			"Returns the last successful run of a workflow (none if there is none)"
+			workflow [integer! any-string!] "Workflow ID or file name (e.g. main.yml)"
+			/branch name [any-string!] "Only runs on this branch"
+			/local res
+		][
+			res: *do 'GET [
+				%repos/ owner %/ repository %/actions/workflows/ workflow
+				%/runs?status=success&per_page=1
+				if branch [ajoin ["&branch=" name]]
+			] none
+			all [map? res  block? res/workflow_runs  first res/workflow_runs]
+		]
 	]
 
 	post: object [
