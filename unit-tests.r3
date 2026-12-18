@@ -678,4 +678,43 @@ rest/*send: func[url request][
 	all [error? e  did find form e "expired"]
 ]
 
+group "post/release-asset"
+
+status: 201
+rest/*send: func[url request][
+	append/only requests reduce [url request]
+	reduce [status #[Content-Type: "application/json"] copy body]
+]
+
+--test-- "uploads data with octet-stream type" [
+	clear requests
+	status: 201  body: {{"id":5,"name":"r3.zip"}}
+	r: rest/post/release-asset 9 "r3.zip" #{0102}
+	all [
+		r/id == 5
+		requests/1/1 == https://uploads.github.com/repos/Oldes/Rebol3/releases/9/assets?name=r3.zip
+		requests/1/2/1 == 'POST
+		requests/1/2/2/Content-Type == "application/octet-stream"
+		requests/1/2/2/Authorization == "token TEST"
+		requests/1/2/3 == #{0102}
+	]
+]
+--test-- "/type sets Content-Type" [
+	clear requests
+	status: 201  body: {{"id":6}}
+	rest/post/release-asset/type 9 "notes.txt" #{41} "text/plain"
+	is? requests/1/2/2/Content-Type "text/plain"
+]
+--test-- "name is escaped" [
+	clear requests
+	status: 201  body: {{"id":7}}
+	rest/post/release-asset 9 "r3 linux.zip" #{00}
+	did find form requests/1/1 "name=r3%20linux.zip"
+]
+--test-- "duplicate name raises error" [
+	status: 422  body: {{"message":"Validation Failed"}}
+	e: try [rest/post/release-asset 9 "r3.zip" #{00}]
+	all [error? e  did find form e "Validation Failed"]
+]
+
 summary

@@ -196,6 +196,24 @@ rest: context [
 			*do 'POST [%repos/ owner %/ repository %/releases] data
 		]
 
+		release-asset: func[
+			"Uploads a file as a release asset"
+			release-id [integer!] "Release ID (e.g. `id` returned by `post/release`)"
+			name       [any-string!] "Asset file name"
+			data       [binary!]
+			/type mime [string!] "Content-Type; default: application/octet-stream"
+			/local header url
+		][
+			header: *header
+			header/Content-Type: any [mime "application/octet-stream"]
+			url: as url! ajoin [
+				https://uploads.github.com/repos/ owner #"/" repository
+				%/releases/ release-id "/assets?name=" enhex form name
+			]
+			response: *send url reduce ['POST header data]
+			*response-body
+		]
+
 		markdown: func[
 			"Render a Markdown document"
 			text  [string!] "The Markdown text to render in HTML."
