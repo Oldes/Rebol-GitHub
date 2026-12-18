@@ -113,6 +113,13 @@ rest: context [
 			] none
 			all [map? res  block? res/workflow_runs  first res/workflow_runs]
 		]
+		run-artifacts: func[
+			"Lists artifacts of a workflow run."
+			run-id [integer!] "Workflow run ID (e.g. `id` from `get/last-successful-run`)"
+			/part limit [integer!] "Limits number of received artifacts to a given length"
+		][
+			*get-pages ajoin [%repos/ owner %/ repository %/actions/runs/ run-id %/artifacts] 'artifacts limit
+		]
 	]
 
 	post: object [

@@ -620,4 +620,32 @@ rest/*send: func[url request][
 	is? rest/get/last-successful-run "main.yml" none
 ]
 
+group "get/run-artifacts"
+
+rest/*do: :real-do
+rest/*send: func[url request][
+	append/only requests reduce [url request]
+	reduce [
+		200
+		#[Content-Type: "application/json"]
+		copy {{"total_count":2,"artifacts":[{"id":1,"name":"linux"},{"id":2,"name":"windows"}]}}
+	]
+]
+
+--test-- "returns artifacts of the run" [
+	clear requests
+	r: rest/get/run-artifacts 42
+	is? collect [foreach a r [keep a/name]] ["linux" "windows"]
+]
+--test-- "request path" [
+	clear requests
+	rest/get/run-artifacts 42
+	is? form requests/1/1
+	    "https://api.github.com/repos/Oldes/Rebol3/actions/runs/42/artifacts?per_page=100"
+]
+--test-- "/part limits the result" [
+	r: rest/get/run-artifacts/part 42 1
+	is? length? r 1
+]
+
 summary
