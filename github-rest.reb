@@ -20,6 +20,16 @@ rest: context [
 	][ owner: o repository: r ]
 
 	get: object [
+		artifact: func[
+			"Downloads an artifact as a zip archive (binary)"
+			id [integer!] "Artifact ID (e.g. `id` from `get/run-artifacts`)"
+			/local path
+		][
+			path: ajoin [%repos/ owner %/ repository %/actions/artifacts/ id %/zip]
+			response: *send api.github/:path reduce ['GET *header]
+			if response/1 >= 400 [*response-body] ;; raises with GitHub's message (e.g. 410 for expired)
+			response/3
+		]
 		issue: func[
 			"Gets an issue by its number"
 			number [integer!]

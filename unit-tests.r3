@@ -648,4 +648,34 @@ rest/*send: func[url request][
 	is? length? r 1
 ]
 
+
+group "get/artifact"
+
+status: 200
+body: none
+rest/*send: func[url request][
+	append/only requests reduce [url request]
+	reduce [status #[Content-Type: "application/zip"] copy body]
+]
+
+--test-- "returns zip as binary" [
+	status: 200  body: #{504B0304 00}
+	is? rest/get/artifact 7 #{504B0304 00}
+]
+--test-- "request URL and auth" [
+	clear requests
+	status: 200  body: #{504B0304}
+	rest/get/artifact 7
+	all [
+		requests/1/1 == https://api.github.com/repos/Oldes/Rebol3/actions/artifacts/7/zip
+		requests/1/2/1 == 'GET
+		requests/1/2/2/Authorization == "token TEST"
+	]
+]
+--test-- "expired artifact raises error" [
+	status: 410  body: {{"message":"Artifact has expired"}}
+	e: try [rest/get/artifact 7]
+	all [error? e  did find form e "expired"]
+]
+
 summary
