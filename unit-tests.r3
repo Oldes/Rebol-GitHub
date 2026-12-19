@@ -357,6 +357,15 @@ group "*header"
 	all [error? e  did find form e "github-token"]
 ]
 
+--test-- "all request headers are set" [
+	h: with-auth "token T" none [real-header]
+	all [
+		h/Authorization == "token T"
+		h/Accept == "application/vnd.github+json"
+		h/X-GitHub-Api-Version == "2022-11-28"
+	]
+]
+
 
 group "run/workflow"
 rest/*do: :mock-do
