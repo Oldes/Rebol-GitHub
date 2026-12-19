@@ -446,6 +446,22 @@ rest/*send: func[url request][
 	is? r/ok true
 ]
 
+--test-- "empty error body raises error with status" [
+	status: 500  body: ""
+	e: try [rest/get/emojis]
+	all [error? e  did find form e "500"  not find form e "Invalid JSON"]
+]
+--test-- "non-JSON error body is shown" [
+	status: 502  body: "<html>Bad gateway</html>"
+	e: try [rest/get/emojis]
+	all [error? e  did find form e "Bad gateway"]
+]
+--test-- "invalid JSON in successful response raises" [
+	status: 200  body: "{"
+	e: try [rest/get/emojis]
+	all [error? e  did find form e "Invalid JSON"]
+]
+
 
 group "get/issues"
 

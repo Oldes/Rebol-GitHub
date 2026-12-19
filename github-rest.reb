@@ -317,22 +317,30 @@ rest: context [
 	]
 	*response-body: func[
 		"Returns the body of the last response, JSON decoded; raises on HTTP errors"
-		/local tmp type
+		/local tmp type codes
 	][
-		;; Uncertain if it's a bug in Rebol's HTTP handling or in Github, but GitHub's error responses
-		;; sometimes lack Content-Length and include trailing bytes instead. Remove them if found.
-		if "^A^@" == tmp: skip tail response/3 -2 [clear tmp]
-		;; Not all responses are in JSON format!
+		;; Not all responses are in JSON format! (and error responses may have an empty body)
 		if all [
 			type: select response/2 'Content-Type
 			find type "json"
+			not empty? response/3
 		][
-			response/3: load-json response/3
+			either error? tmp: try [load-json response/3][
+				if response/1 < 400 [do tmp] ;; invalid JSON in a successful response
+			][	response/3: tmp ]
 		]
 		if response/1 >= 400 [
 			fail ajoin [
-				"GitHub API error " response/1 ": "
-				any [all [map? response/3  response/3/message] response/3]
+				"GitHub API error " response/1
+				all [
+					codes: select system/catalog 'http-status-codes
+					tmp: select codes response/1
+					ajoin [" " tmp]
+				]
+				any [
+					all [map? response/3  response/3/message  ajoin [": " response/3/message]]
+					all [string? response/3  not empty? trim copy response/3  ajoin [": " response/3]]
+				]
 			]
 		]
 		response/3
