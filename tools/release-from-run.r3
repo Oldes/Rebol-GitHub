@@ -1,34 +1,47 @@
 Rebol [
 	title:   "Create a release draft from the last successful workflow run"
 	purpose: {Downloads artifacts of the last successful run and uploads their files to a new draft release}
-	usage:   {rebol3 release-from-run.r3 <owner/repo> <workflow.yml> <tag> [--branch name] [--name title] [--notes text] [--prerelease] [--skip pattern]... [--out dir]}
+	usage:   {rebol3 release-from-run.r3 <owner/repo> <workflow.yml> <tag> [--branch name] [--name title] [--notes text] [--prerelease] [--skip pattern]... [--out dir]
+       rebol3 release-from-run.r3 <owner/repo> <workflow.yml> --download-only [--branch name] [--skip pattern]... [--out dir]}
 ]
 
 import 'github
 
 args: any [system/options/args []]
-if 3 > length? args [
+if 2 > length? args [
 	print system/script/header/usage
 	quit/return 1
 ]
 repo:       args/1
 workflow:   args/2
-tag:        args/3
+tag:        none
 branch:     "main"
 name:       none
 notes:      none
 prerelease: false
 skip-patterns: copy []
 out-dir:    none
-parse skip args 3 [any [
+download-only: false
+parse skip args 2 [any [
 	  "--branch" set branch string!
 	| "--name"   set name string!
 	| "--notes"  set notes string!
 	| "--prerelease" (prerelease: true)
 	| "--skip"   set arg string! (append skip-patterns arg)
 	| "--out"    set arg string! (out-dir: dirize to-rebol-file arg)
-	| set arg string! (print ["Unknown option:" arg] quit/return 1)
+	| "--download-only" (download-only: true)
+	| set arg string! (
+		either all [none? tag  #"-" <> first arg][tag: arg][
+			print ["Unknown option:" arg]
+			quit/return 1
+		]
+	)
 ]]
+unless any [tag download-only][
+	print "Missing release tag (or use --download-only)"
+	print system/script/header/usage
+	quit/return 1
+]
 
 ;;-- Output helpers
 status: func["Redraws the bottom status line" text [string!]][
@@ -74,6 +87,7 @@ unless run: github-get/last-successful-run/branch workflow branch [
 say ajoin ["Run:       " as-yellow run/id " " run/display_title]
 say ajoin ["           commit " copy/part run/head_sha 7 ", " run/created_at]
 say ajoin ["           " run/html_url]
+if all [download-only none? out-dir][out-dir: to file! ajoin ["artifacts-" run/id "/"]]
 
 status "Listing artifacts..."
 artifacts: github-get/run-artifacts run/id
@@ -122,10 +136,14 @@ foreach a artifacts [
 
 total: 0
 foreach [asset data] files [total: total + length? data]
-say ajoin [LF "Files to upload: " length? files " (" size-of total ")"]
+say ajoin [LF either download-only ["Files: "]["Files to upload: "] length? files " (" size-of total ")"]
 if out-dir [say ajoin ["Stored in: " to-local-file clean-path out-dir]]
 foreach [asset data] files [
 	say ajoin ["  " pad form asset 40 size-of length? data]
+]
+if download-only [
+	say ajoin [LF "Done in " took start]
+	quit
 ]
 
 ;;-- Create the release draft on the run's commit
