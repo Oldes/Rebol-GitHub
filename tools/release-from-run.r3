@@ -1,10 +1,18 @@
 Rebol [
 	title:   "Create a release draft from the last successful workflow run"
 	purpose: {Downloads artifacts of the last successful run and uploads their files to a new draft release}
-	usage:   {rebol3 release-from-run.r3 <owner/repo> <workflow.yml> <tag> [--branch name] [--name title] [--notes text] [--prerelease] [--skip pattern]... [--out dir]
-       rebol3 release-from-run.r3 <owner/repo> <workflow.yml> --download-only [--branch name] [--skip pattern]... [--out dir]}
-]
+	usage:   {Usage: rebol3 release-from-run.r3 <owner/repo> <workflow.yml> (<tag> | --download-only) [options]
 
+Options:
+  --branch name     Branch of the workflow run (default: main)
+  --name title      Release name (default: the tag)
+  --notes text      Release notes
+  --prerelease      Mark the release as a prerelease
+  --skip pattern    Leave out artifacts matching the pattern (* and ? wildcards, repeatable)
+  --out dir         Store the downloaded files in this folder
+  --download-only   Only store the files (default folder: artifacts-<run-id>)}
+]
+system/options/quiet: false
 import 'github
 
 args: any [system/options/args []]
