@@ -1,7 +1,7 @@
 Rebol [
 	title:   "Create a release draft from the last successful workflow run"
 	purpose: {Downloads artifacts of the last successful run and uploads their files to a new draft release}
-	usage:   {rebol3 release-from-run.r3 <owner/repo> <workflow.yml> <tag> [--branch name] [--name title] [--notes text] [--prerelease] [--skip pattern]...}
+	usage:   {rebol3 release-from-run.r3 <owner/repo> <workflow.yml> <tag> [--branch name] [--name title] [--notes text] [--prerelease] [--skip pattern]... [--out dir]}
 ]
 
 import 'github
@@ -19,12 +19,14 @@ name:       none
 notes:      none
 prerelease: false
 skip-patterns: copy []
+out-dir:    none
 parse skip args 3 [any [
 	  "--branch" set branch string!
 	| "--name"   set name string!
 	| "--notes"  set notes string!
 	| "--prerelease" (prerelease: true)
 	| "--skip"   set arg string! (append skip-patterns arg)
+	| "--out"    set arg string! (out-dir: dirize to-rebol-file arg)
 	| set arg string! (print ["Unknown option:" arg] quit/return 1)
 ]]
 
@@ -87,6 +89,7 @@ foreach a artifacts [
 	total: total + a/size_in_bytes
 ]
 say ajoin ["Artifacts: " length? artifacts " (" size-of total ")"]
+if out-dir [make-dir/deep out-dir]
 
 ;;-- Download artifacts and extract their files (asset name -> data)
 files: make map! 16
@@ -107,6 +110,7 @@ foreach a artifacts [
 					" (use --skip to leave out an artifact)"]
 			]
 			files/:asset: info/2
+			if out-dir [write out-dir/:asset info/2]
 			count: count + 1
 		]
 	]
@@ -119,6 +123,7 @@ foreach a artifacts [
 total: 0
 foreach [asset data] files [total: total + length? data]
 say ajoin [LF "Files to upload: " length? files " (" size-of total ")"]
+if out-dir [say ajoin ["Stored in: " to-local-file clean-path out-dir]]
 foreach [asset data] files [
 	say ajoin ["  " pad form asset 40 size-of length? data]
 ]
