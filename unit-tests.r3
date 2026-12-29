@@ -24,8 +24,8 @@ do %github-rest.reb
 do %github-graphql.reb
 real-do:     :rest/*do
 real-header: :rest/*header
-real-user's:  :user's
-
+real-send:   :rest/*send
+real-user's: :user's
 
 with-auth: func[
 	"Evaluates code with a mocked user token and GITHUB_TOKEN env value"
@@ -82,7 +82,7 @@ undocumented: func[
 
 --check-- "REST functions are documented" [
 	bad: copy []
-	foreach o reduce [rest rest/get rest/post rest/edit rest/run][
+	foreach o reduce [rest rest/get rest/post rest/edit rest/run rest/delete][
 		append bad undocumented o
 	]
 	any [empty? bad  bad]
@@ -636,7 +636,7 @@ rest/*send: func[url request][
 ===start-group=== "post/release-asset"
 
 status: 201
-rest/*send: func[url request][
+rest/*send: func[url request /timeout time][
 	append/only requests reduce [url request]
 	reduce [status #[Content-Type: "application/json"] copy body]
 ]
@@ -670,6 +670,133 @@ rest/*send: func[url request][
 	status: 422  body: {{"message":"Validation Failed"}}
 	e: try [rest/post/release-asset 9 "r3.zip" #{00}]
 	all [error? e  did find form e "Validation Failed"]
+]
+
+===start-group=== "*send retry"
+
+rest/*do: :real-do
+rest/*send: :real-send
+rest/retry-delay: 0
+net-calls: 0
+net-replies: copy []
+rest/*write: func[url request time /local r][
+	net-calls: net-calls + 1
+	r: take net-replies
+	if error? r [do r]
+	r
+]
+net-ok: does [reduce [200 #[Content-Type: "application/json"] copy {{"ok":true}}]]
+net-timeout: does [make error! [type: 'Access id: 'no-connect arg1: https://x arg2: 'timeout]]
+net-setup: func[list][net-calls: 0  append clear net-replies reduce list]
+
+--check-- "GET retried after timeout" [
+	net-setup [net-timeout net-ok]
+	r: rest/get/emojis
+	all [r/ok  net-calls == 2]
+]
+--check-- "GET retried after 503" [
+	net-setup [reduce [503 #[] ""] net-ok]
+	r: rest/get/emojis
+	all [r/ok  net-calls == 2]
+]
+--check-- "POST not retried" [
+	net-setup [net-timeout net-ok]
+	e: try [rest/post/markdown "x"]
+	all [error? e  net-calls == 1]
+]
+--check-- "gives up after net-attempts" [
+	net-setup [net-timeout net-timeout net-timeout net-ok]
+	e: try [rest/get/emojis]
+	all [error? e  e/arg2 == 'timeout  net-calls == 3]
+]
+--check-- "4xx not retried" [
+	net-setup [reduce [404 #[Content-Type: "application/json"] {{"message":"Not Found"}}] net-ok]
+	e: try [rest/get/emojis]
+	all [error? e  net-calls == 1]
+]
+
+===start-group=== "upload retry"
+
+rest/*do: :real-do
+rest/*send: :real-send
+rest/retry-delay: 0
+up-requests: copy []
+up-replies: copy []
+rest/*write: func[url request time /local r][
+	append up-requests request/1
+	r: take up-replies
+	if error? r [do r]
+	r
+]
+up-json: func[status body][reduce [status #[Content-Type: "application/json"] copy body]]
+up-setup: func[list][clear up-requests  append clear up-replies reduce list]
+asset-list: func[state size][
+	up-json 200 ajoin [{[^{"id":11,"name":"a.bin","size":} size {,"state":"} state {"^}]}]
+]
+
+--check-- "timeout, complete asset is kept" [
+	up-setup [net-timeout asset-list "uploaded" 2]
+	r: rest/post/release-asset 9 "a.bin" #{0102}
+	all [r/id == 11  up-requests == [POST GET]]
+]
+--check-- "timeout, partial asset is deleted and uploaded again" [
+	up-setup [net-timeout asset-list "starter" 1  reduce [204 #[] ""]  up-json 201 {{"id":12}}]
+	r: rest/post/release-asset 9 "a.bin" #{0102}
+	all [r/id == 12  up-requests == [POST GET DELETE POST]]
+]
+--check-- "timeout, missing asset is uploaded again" [
+	up-setup [net-timeout up-json 200 "[]" up-json 201 {{"id":13}}]
+	r: rest/post/release-asset 9 "a.bin" #{0102}
+	all [r/id == 13  up-requests == [POST GET POST]]
+]
+--check-- "gives up after net-attempts" [
+	up-setup [
+		net-timeout up-json 200 "[]"  net-timeout up-json 200 "[]"
+		net-timeout up-json 200 "[]"  up-json 201 "{}"
+	]
+	e: try [rest/post/release-asset 9 "a.bin" #{0102}]
+	all [error? e  up-requests == [POST GET POST GET POST GET]]
+]
+--check-- "4xx is not retried" [
+	up-setup [up-json 422 {{"message":"Validation Failed"}} up-json 201 "{}"]
+	e: try [rest/post/release-asset 9 "a.bin" #{0102}]
+	all [error? e  up-requests == [POST]]
+]
+--check-- "delete/release-asset" [
+	up-setup [reduce [204 #[] ""]]
+	rest/delete/release-asset 11
+	up-requests == [DELETE]
+]
+
+
+===start-group=== "upload timeout"
+
+to-times: copy []
+to-replies: copy []
+rest/*write: func[url request time /local r][
+	append to-times any [time 'default]
+	r: take to-replies
+	if error? r [do r]
+	r
+]
+
+--check-- "upload uses upload-timeout" [
+	clear to-times  append clear to-replies reduce [up-json 201 {{"id":5}}]
+	rest/post/release-asset 9 "a.bin" #{01}
+	to-times == [120]
+]
+--check-- "upload-timeout can be changed" [
+	saved: rest/upload-timeout
+	rest/upload-timeout: 0:05:00
+	clear to-times  append clear to-replies reduce [up-json 201 {{"id":5}}]
+	rest/post/release-asset 9 "a.bin" #{01}
+	rest/upload-timeout: saved
+	to-times == [0:05:00]
+]
+--check-- "other requests use the default timeout" [
+	clear to-times  append clear to-replies reduce [up-json 200 {{"ok":1}}]
+	rest/get/emojis
+	to-times == [default]
 ]
 
 ***end-run***/quit

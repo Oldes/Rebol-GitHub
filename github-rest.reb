@@ -11,6 +11,8 @@ rest: context [
 	response: none
 
 	max-attempts: 10       ;; max requests while the server answers 202 (Accepted)
+	net-attempts: 3        ;; max tries of an idempotent request on network errors and 502/503/504
+	upload-timeout: 120    ;; seconds to wait for GitHub's answer to an asset upload (default HTTP timeout is 15)
 	retry-delay:  0:0:2    ;; wait between them
 
 	use-repo: func[
@@ -130,6 +132,12 @@ rest: context [
 		][
 			*get-pages ajoin [%repos/ owner %/ repository %/actions/runs/ run-id %/artifacts] 'artifacts limit
 		]
+		release-assets: func[
+			"Lists assets of a release."
+			release-id [integer!] "Release ID"
+		][
+			*get-pages ajoin [%repos/ owner %/ repository %/releases/ release-id %/assets] none none
+		]
 	]
 
 	post: object [
@@ -197,12 +205,12 @@ rest: context [
 		]
 
 		release-asset: func[
-			"Uploads a file as a release asset"
+			"Uploads a file as a release asset (retried on network errors and 502/503/504)"
 			release-id [integer!] "Release ID (e.g. `id` returned by `post/release`)"
 			name       [any-string!] "Asset file name"
 			data       [binary!]
 			/type mime [string!] "Content-Type; default: application/octet-stream"
-			/local header url
+			/local header url result asset tries delay
 		][
 			header: *header
 			header/Content-Type: any [mime "application/octet-stream"]
@@ -210,8 +218,30 @@ rest: context [
 				https://uploads.github.com/repos/ owner #"/" repository
 				%/releases/ release-id "/assets?name=" enhex form name
 			]
-			response: *send url reduce ['POST header data]
-			*response-body
+			tries: net-attempts
+			delay: retry-delay
+			forever [
+				result: try [*send/timeout url reduce ['POST header data] upload-timeout]
+				unless any [error? result  find [502 503 504] result/1][
+					response: result
+					return *response-body
+				]
+				;; The upload may have reached GitHub anyway: keep a complete asset, remove a partial one
+				asset: none
+				foreach a get/release-assets release-id [if a/name == form name [asset: a break]]
+				if asset [
+					if all [asset/state == "uploaded"  asset/size == length? data][return asset]
+					delete/release-asset asset/id
+				]
+				if 0 >= tries: tries - 1 [
+					if error? result [do result]
+					response: result
+					return *response-body ;; raises the 5xx error
+				]
+				log-info 'GitHub ["Retrying upload of" name "after:" either error? result [any [result/arg2 result/id]][result/1]]
+				wait delay
+				delay: delay * 2
+			]
 		]
 
 		markdown: func[
@@ -240,6 +270,15 @@ rest: context [
 		]
 	]
 
+	delete: object [
+		release-asset: func[
+			"Deletes a release asset"
+			asset-id [integer!] "Asset ID"
+		][
+			*do 'DELETE [%repos/ owner %/ repository %/releases/assets/ asset-id] none
+		]
+	]
+
 	run: object [
 		workflow: func[
 			"Triggers a workflow_dispatch event for a workflow."
@@ -256,11 +295,44 @@ rest: context [
 
 	;- Internal functions...
 	*send: func[
-		"Sends an HTTP request and returns [status headers body]"
+		"Sends an HTTP request and returns [status headers body]; retries idempotent requests on network errors and 502/503/504"
+		url     [url!]
+		request [block!] "[method headers data]"
+		/timeout time [integer! time!] "Response timeout (default: the HTTP scheme's)"
+		/local tries delay result
+	][
+		tries: either find [GET HEAD PUT DELETE] request/1 [net-attempts][1]
+		delay: retry-delay
+		forever [
+			result: try [*write url request time]
+			unless any [
+				error? result
+				find [502 503 504] result/1
+			][	return result ]
+			if 0 >= tries: tries - 1 [
+				if error? result [do result]
+				return result ;; the 5xx response is reported by *response-body
+			]
+			log-info 'GitHub [
+				"Retrying" request/1 url "after:"
+				either error? result [any [result/arg2 result/id]][result/1]
+			]
+			wait delay
+			delay: delay * 2
+		]
+	]
+	*write: func[
+		"Performs a single HTTP request"
 		url     [url!]
 		request [block!]
+		time    [integer! time! none!] "Response timeout (none for the default)"
+		/local port
 	][
-		write/all url request
+		either time [
+			port: make port! url
+			port/spec/timeout: time
+			write/all port request
+		][	write/all url request ]
 	]
 	*do: func[
 		"Sends a REST request and returns the decoded response body"

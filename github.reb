@@ -3,8 +3,8 @@ Rebol [
 	name:  github
 	needs: json
 	title: "Rebol/GitHub utilities"
-	version: 0.4.0
-	date:  26-Oct-2026
+	version: 0.4.1
+	date:  29-Dec-2026
 	home:  https://github.com/Oldes/Rebol-GitHub
 	exports: [
 		github-query
@@ -13,6 +13,7 @@ Rebol [
 		github-get
 		github-post
 		github-edit
+		github-delete
 	]
 ]
 
@@ -39,3 +40,4 @@ github-run:  :rest/run
 github-get:  :rest/get
 github-post: :rest/post
 github-edit: :rest/edit
+github-delete: :rest/delete
